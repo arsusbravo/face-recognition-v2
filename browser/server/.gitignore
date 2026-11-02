@@ -1,0 +1,6 @@
+node_modules/
+data/app.db
+data/app.db-wal
+data/app.db-shm
+data/photos/*.jpg
+!data/photos/.gitkeep

@@ -1,0 +1,15 @@
+services:
+  app:
+    build: .
+    ports:
+      - "3001:3000"
+    volumes:
+      - app_data:/app/browser/server/data
+      - face_api_data:/app/face-api/data
+      - insightface_models:/root/.insightface
+    restart: unless-stopped
+
+volumes:
+  app_data:
+  face_api_data:
+  insightface_models:
