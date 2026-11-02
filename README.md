@@ -49,3 +49,16 @@ npm run dev:client    # http://localhost:5173 (proxies /api and /photos to :3000
 ```
 
 Environment variables for the server: `FACE_API_BASE_URL` (default `http://localhost:8001`), `PORT` (default `3000`), and `MATCH_THRESHOLD` (default `0.3`; lower is more forgiving of pose/lighting differences but more likely to match two different people).
+
+## Deploy to a server (AWS EC2)
+
+On an Ubuntu server with Docker installed (ports 22, 80, 443 open):
+
+```bash
+git clone https://github.com/arsusbravo/face-recognition-v2.git && cd face-recognition-v2
+echo "DOMAIN=<your-domain-or-IP-dashes>.sslip.io" > .env          # e.g. 35-159-182-180.sslip.io
+printf '%s' "$(docker run --rm caddy:2 caddy hash-password --plaintext 'CHOOSE-A-PASSWORD')" > auth_hash
+docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d --build
+```
+
+Open `https://<DOMAIN>` and log in as `admin` with the password you chose. Caddy fetches the HTTPS certificate automatically (needed for camera access). To update later: `git pull` and run the last command again.

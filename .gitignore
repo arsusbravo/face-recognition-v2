@@ -7,3 +7,5 @@ __pycache__/
 .claude/
 browser/server/data/
 face-recognition/data/
+.env
+auth_hash
