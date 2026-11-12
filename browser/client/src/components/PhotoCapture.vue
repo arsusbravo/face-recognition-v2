@@ -65,7 +65,36 @@ const consoleMethods = ['log', 'info', 'warn', 'error', 'debug'];
 
 const BLUR_THRESHOLD = 60;
 const MIN_FACE_CONFIDENCE = 0.8;
-const REQUIRED_STABLE_TICKS = 5; // ~500ms of consecutive good frames (100ms tick) before capturing
+const REQUIRED_STABLE_TICKS = 3; // ~300ms of consecutive good frames (100ms tick) before capturing
+const DETECT_INTERVAL_MS = 100;
+
+// The detector (WASM + model download) is the slowest part of startup, so it
+// is created once, shared, and kept alive between captures.
+let detectorPromise = null;
+
+function loadDetector() {
+    if (!detectorPromise) {
+        detectorPromise = (async () => {
+            const { FaceDetector, FilesetResolver } = await import('https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.35/+esm');
+
+            const vision = await FilesetResolver.forVisionTasks(
+                'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.35/wasm'
+            );
+
+            return markRaw(await withSilencedConsoleAsync(() => FaceDetector.createFromOptions(vision, {
+                baseOptions: {
+                    modelAssetPath: 'https://storage.googleapis.com/mediapipe-models/face_detector/blaze_face_short_range/float16/1/blaze_face_short_range.tflite',
+                    delegate: 'CPU',
+                },
+                runningMode: 'VIDEO',
+            })));
+        })().catch((err) => {
+            detectorPromise = null;
+            throw err;
+        });
+    }
+    return detectorPromise;
+}
 
 function computeBlurScore(video, boundingBox) {
     const W = 160, H = 120;
@@ -156,6 +185,8 @@ export default {
         };
     },
     mounted() {
+        // Start downloading the detector while the camera is still opening.
+        if (this.autoDetect) loadDetector().catch(() => {});
         if (this.autoStart) {
             this.startWebcam();
         } else {
@@ -178,9 +209,9 @@ export default {
                 await this.$nextTick();
                 this.$refs.video.srcObject = this.stream;
 
-                await this.loadDevices();
                 const actualDeviceId = this.stream.getVideoTracks()[0]?.getSettings()?.deviceId;
                 if (actualDeviceId) this.selectedDeviceId = actualDeviceId;
+                this.loadDevices();
 
                 if (this.autoDetect) {
                     await this.startFaceDetection();
@@ -226,19 +257,7 @@ export default {
             this.frameBlurry = false;
 
             try {
-                const { FaceDetector, FilesetResolver } = await import('https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.35/+esm');
-
-                const vision = await FilesetResolver.forVisionTasks(
-                    'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.35/wasm'
-                );
-
-                this.detector = markRaw(await withSilencedConsoleAsync(() => FaceDetector.createFromOptions(vision, {
-                    baseOptions: {
-                        modelAssetPath: 'https://storage.googleapis.com/mediapipe-models/face_detector/blaze_face_short_range/float16/1/blaze_face_short_range.tflite',
-                        delegate: 'CPU',
-                    },
-                    runningMode: 'VIDEO',
-                })));
+                this.detector = await loadDetector();
 
                 this.stableTicks = 0;
                 this.detectTimer = setInterval(() => {
@@ -278,7 +297,7 @@ export default {
                         console.error('Face detection tick failed:', err);
                         this.stopFaceDetection();
                     }
-                }, 100);
+                }, DETECT_INTERVAL_MS);
             } catch (err) {
                 console.error('Face detector setup failed:', err);
                 this.stopFaceDetection();
@@ -288,9 +307,6 @@ export default {
         stopFaceDetection() {
             clearInterval(this.detectTimer);
             this.detectTimer = null;
-            if (this.detector) {
-                withSilencedConsole(() => this.detector.close());
-            }
             this.detector = null;
         },
 
