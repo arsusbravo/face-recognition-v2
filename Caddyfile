@@ -1,6 +1,0 @@
-{$DOMAIN} {
-	basic_auth {
-		admin {file./run/secrets/auth_hash}
-	}
-	reverse_proxy app:3000
-}

@@ -4,8 +4,12 @@ dist/
 venv/
 __pycache__/
 *.pyc
+*.log
 .claude/
 browser/server/data/
 face-recognition/data/
 .env
+.env.*
+!.env.production.example
+compose.override.yml
 auth_hash

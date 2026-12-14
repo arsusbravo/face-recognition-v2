@@ -6,8 +6,17 @@ import { config } from './config.js';
 import clientsRouter from './routes/clients.js';
 import paymentsRouter from './routes/payments.js';
 import faceSearchRouter from './routes/faceSearch.js';
+import { basicAuth, originGuard } from './security.js';
 
 const app = express();
+app.set('trust proxy', 1); // behind Traefik: use X-Forwarded-Proto/Host
+app.disable('x-powered-by');
+
+// Liveness probe for the container healthcheck: no auth, no data.
+app.get('/healthz', (req, res) => res.json({ status: 'ok' }));
+
+app.use('/api', originGuard());
+app.use(basicAuth());
 
 app.use('/photos', express.static(config.photosDir));
 

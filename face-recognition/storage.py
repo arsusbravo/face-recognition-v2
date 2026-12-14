@@ -1,4 +1,5 @@
 import json
+import os
 import threading
 import uuid
 from datetime import datetime, timezone
@@ -6,7 +7,7 @@ from pathlib import Path
 
 import numpy as np
 
-DB_PATH = Path(__file__).parent / "data" / "faces.json"
+DB_PATH = Path(os.environ.get("FACES_DB_PATH", Path(__file__).parent / "data" / "faces.json"))
 _lock = threading.Lock()
 
 SIMILARITY_THRESHOLD = 0.3
@@ -20,7 +21,7 @@ def _load() -> list[dict]:
 
 
 def _save(records: list[dict]) -> None:
-    DB_PATH.parent.mkdir(exist_ok=True)
+    DB_PATH.parent.mkdir(parents=True, exist_ok=True)
     with open(DB_PATH, "w") as f:
         json.dump(records, f, indent=2)
 

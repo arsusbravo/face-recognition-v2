@@ -1,6 +1,8 @@
+import hmac
+import os
 from contextlib import asynccontextmanager
 
-from fastapi import FastAPI, File, Form, HTTPException, UploadFile
+from fastapi import Depends, FastAPI, File, Form, Header, HTTPException, Request, UploadFile
 
 import storage
 from face_service import face_service
@@ -21,7 +23,31 @@ async def lifespan(app: FastAPI):
     yield
 
 
-app = FastAPI(title="Face Recognition API", lifespan=lifespan)
+# Shared secret between the Node app and this internal service. When set, every
+# /faces route requires it in the X-Internal-Token header. Empty = no check (local dev).
+FACE_API_TOKEN = os.environ.get("FACE_API_TOKEN", "")
+
+
+def require_token(request: Request, x_internal_token: str = Header(default="")):
+    if request.url.path == "/health":
+        return
+    if FACE_API_TOKEN and not hmac.compare_digest(x_internal_token.encode(), FACE_API_TOKEN.encode()):
+        raise HTTPException(status_code=401, detail="Unauthorized.")
+
+
+app = FastAPI(
+    title="Face Recognition API",
+    lifespan=lifespan,
+    dependencies=[Depends(require_token)],
+    docs_url=None,
+    redoc_url=None,
+    openapi_url=None,
+)
+
+
+@app.get("/health")
+async def health():
+    return {"status": "ok"}
 
 
 @app.post("/faces/register", response_model=RegisterResponse)

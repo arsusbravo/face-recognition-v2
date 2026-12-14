@@ -1,0 +1,61 @@
+services:
+  app:
+    image: ${SITE}:latest
+    build:
+      context: .
+      target: app
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      FACE_API_BASE_URL: http://face-api:8001
+      DATA_DIR: /storage/app
+    volumes:
+      - storage:/storage
+    depends_on:
+      face-api:
+        condition: service_healthy
+    networks:
+      - proxy
+      - internal
+    deploy:
+      resources:
+        limits:
+          memory: 256m
+    labels:
+      - traefik.enable=true
+      - traefik.http.routers.${SITE}.rule=Host(`${DOMAIN}`)
+      - traefik.http.routers.${SITE}.entrypoints=websecure
+      - traefik.http.routers.${SITE}.tls.certresolver=le
+      - traefik.http.services.${SITE}.loadbalancer.server.port=8080
+      - traefik.docker.network=proxy
+
+  face-api:
+    image: ${SITE}-face-api:latest
+    build:
+      context: .
+      target: face-api
+    pull_policy: never
+    restart: unless-stopped
+    environment:
+      FACE_API_TOKEN: ${FACE_API_TOKEN:?set FACE_API_TOKEN in .env}
+      FACES_DB_PATH: /storage/faces/faces.json
+    volumes:
+      - storage:/storage
+    networks:
+      - internal
+    deploy:
+      resources:
+        limits:
+          cpus: "2"
+          memory: 1536m
+    labels:
+      - traefik.enable=false
+
+volumes:
+  storage:
+
+networks:
+  proxy:
+    external: true
+  internal:
+    internal: true

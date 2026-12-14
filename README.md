@@ -1,20 +1,26 @@
 # Face Recognition Client App
 
-A face-recognition client roster and payment tracker. Point a camera at someone and it recognizes them (or signs them up automatically if it's their first time), and you can log a payment against their record. No login, no database server — everything runs on your own computer in a single Docker container.
+A face-recognition client roster and payment tracker. Point a camera at someone and it recognizes them (or signs them up automatically if it's their first time), and you can log a payment against their record. The site is protected by a login; data is stored in SQLite and JSON files in one Docker volume, so there is no separate database server.
 
-## Run it
+## Run it (production)
 
-1. Install [Docker Desktop](https://www.docker.com/products/docker-desktop/) and wait until it says **"Engine running"**.
-2. Open a terminal in this folder and run:
+The app runs on a server with Traefik (external network `proxy`) and is deployed with `add-site.sh` plus the push-to-deploy workflow in `.github/workflows/deploy.yml`.
 
-   ```
-   docker compose up --build
-   ```
+1. Copy `.env.production.example` to `.env` and fill in `SITE`, `DOMAIN`, `AUTH_PASSWORD` (`openssl rand -base64 24`) and `FACE_API_TOKEN` (`openssl rand -hex 32`).
+2. `docker compose up -d --build`
 
-   The first run downloads and builds everything (several minutes) and fetches the face models. It's ready when you see `Application startup complete.` and `Server listening`.
-3. Open http://localhost:3001 and click **Allow** when the browser asks for camera access.
+Open `https://<DOMAIN>` and log in as `AUTH_USERNAME` (default `admin`). The camera needs HTTPS, which Traefik provides.
 
-Stop with **Ctrl + C**, or `docker compose down` if it's running in the background. Your data (clients, photos, payments, faces) is kept in Docker volumes and survives restarts. `docker compose down -v` wipes it.
+All data (SQLite DB, photos, face embeddings) lives in the named volume `storage` (`/storage/app` and `/storage/faces`). It survives rebuilds; `docker compose down -v` deletes it.
+
+### Moving data from the old setup
+
+The old setup used the volumes `app_data` and `face_api_data`. To copy them into `storage` (stop both stacks first; replace `<old>`/`<new>` with the compose project names):
+
+```bash
+docker run --rm -v <old>_app_data:/from/app -v <old>_face_api_data:/from/faces -v <new>_storage:/storage \
+  alpine sh -c 'mkdir -p /storage/app /storage/faces && cp -a /from/app/. /storage/app/ && cp -a /from/faces/. /storage/faces/ && chown -R 1000:1000 /storage'
+```
 
 ## How to use it
 
@@ -23,19 +29,18 @@ Stop with **Ctrl + C**, or `docker compose down` if it's running in the backgrou
 
 ## Troubleshooting
 
-- **Camera not working**: open the app via `localhost` (browsers only allow the camera on `localhost` or HTTPS).
-- **"port is already allocated"**: something else is using port 3001. Stop it, or change the left side of `"3001:3000"` in `docker-compose.yml`.
+- **Camera not working**: open the app via HTTPS (or `localhost` in development).
 - **Everyone shows up as new**: use good, even lighting and face the camera.
+- **Container keeps restarting**: `docker compose logs app`. The app refuses to start without `AUTH_PASSWORD`.
 
 ## For developers
 
-One container runs two processes (see `start.sh`):
+Two containers (`compose.yml`, one multi-stage `Dockerfile`):
 
-- **`browser/server/`** — Node/Express backend. Stores clients in SQLite (`data/app.db`), serves the built frontend and `/photos`, and proxies face operations to the Python API.
-- **`browser/client/`** — Vue 3 SPA (Vite).
-- **`face-recognition/`** — FastAPI face service (InsightFace). Listens on `127.0.0.1:8001` inside the container only; it is not exposed to the host.
+- **`app`** (`browser/server/` + built `browser/client/`): Node/Express on port 8080. Stores clients in SQLite, serves the built frontend and `/photos`, and calls the face service. Protected by HTTP Basic Auth; `/healthz` is open for the healthcheck. `/api` rejects requests from other origins.
+- **`face-api`** (`face-recognition/`): FastAPI + InsightFace on port 8001, only on the private `internal` network. Requires the `X-Internal-Token` header (`FACE_API_TOKEN`). The `buffalo_l` model is baked into the image at build time.
 
-`docker compose build` rebuilds after code changes; `docker compose logs -f` follows logs from both processes.
+Python dependencies: edit `face-recognition/requirements.in`, then regenerate the fully pinned `requirements.txt` (installed with `--no-deps`; keep `opencv-python` out of it).
 
 ### Without Docker
 
@@ -44,21 +49,8 @@ One container runs two processes (see `start.sh`):
 ```bash
 cd browser
 npm run install:all
-npm run dev:server    # http://localhost:3000
-npm run dev:client    # http://localhost:5173 (proxies /api and /photos to :3000)
+AUTH_DISABLED=true npm run dev:server    # http://localhost:3000
+npm run dev:client                       # http://localhost:5173 (proxies /api and /photos to :3000)
 ```
 
-Environment variables for the server: `FACE_API_BASE_URL` (default `http://localhost:8001`), `PORT` (default `3000`), and `MATCH_THRESHOLD` (default `0.3`; lower is more forgiving of pose/lighting differences but more likely to match two different people).
-
-## Deploy to a server (AWS EC2)
-
-On an Ubuntu server with Docker installed (ports 22, 80, 443 open):
-
-```bash
-git clone https://github.com/arsusbravo/face-recognition-v2.git && cd face-recognition-v2
-echo "DOMAIN=<your-domain-or-IP-dashes>.sslip.io" > .env          # e.g. 35-159-182-180.sslip.io
-printf '%s' "$(docker run --rm caddy:2 caddy hash-password --plaintext 'CHOOSE-A-PASSWORD')" > auth_hash
-docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d --build
-```
-
-Open `https://<DOMAIN>` and log in as `admin` with the password you chose. Caddy fetches the HTTPS certificate automatically (needed for camera access). To update later: `git pull` and run the last command again.
+Server environment variables: `PORT` (default `3000`), `DATA_DIR` (default `server/data`), `FACE_API_BASE_URL` (default `http://localhost:8001`), `FACE_API_TOKEN`, `AUTH_USERNAME`/`AUTH_PASSWORD` (or `AUTH_DISABLED=true` for development only), `ALLOWED_ORIGINS`, `MATCH_THRESHOLD` (default `0.3`). The face API reads `FACE_API_TOKEN` and `FACES_DB_PATH`.

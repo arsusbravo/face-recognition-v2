@@ -1,5 +1,9 @@
 import { config } from './config.js';
 
+function authHeaders() {
+  return config.faceApiToken ? { 'X-Internal-Token': config.faceApiToken } : {};
+}
+
 function toBlob(buffer, mimetype) {
   return new Blob([buffer], { type: mimetype || 'image/jpeg' });
 }
@@ -14,6 +18,7 @@ export async function registerFace(photoBuffer, filename, mimetype, name) {
 
   const res = await fetch(`${config.faceApiBaseUrl}/faces/register`, {
     method: 'POST',
+    headers: authHeaders(),
     body: form,
   });
 
@@ -34,6 +39,7 @@ export async function identifyAllFaces(photoBuffer, filename, mimetype) {
 
   const res = await fetch(`${config.faceApiBaseUrl}/faces/identify-all`, {
     method: 'POST',
+    headers: authHeaders(),
     body: form,
   });
 
@@ -52,7 +58,7 @@ export async function identifyAllFaces(photoBuffer, filename, mimetype) {
 export async function deleteFace(faceApiId) {
   if (!faceApiId) return;
   try {
-    const res = await fetch(`${config.faceApiBaseUrl}/faces/${faceApiId}`, { method: 'DELETE' });
+    const res = await fetch(`${config.faceApiBaseUrl}/faces/${faceApiId}`, { method: 'DELETE', headers: authHeaders() });
     if (!res.ok) {
       console.warn(`Face API delete for ${faceApiId} returned HTTP ${res.status}`);
     }
